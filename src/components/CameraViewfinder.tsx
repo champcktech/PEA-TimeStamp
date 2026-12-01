@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { StampData, StampSettings } from '../types/camera';
 import { formatStampDateTime } from '../utils/stampRenderer';
 import { formatCoordinates, formatHeading } from '../utils/geo';
-import { MapPin, Navigation, Mountain, Sun } from 'lucide-react';
+import { MapPin, Navigation, Mountain, Sun, Camera, RefreshCw } from 'lucide-react';
 
 interface CameraViewfinderProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -17,6 +17,10 @@ interface CameraViewfinderProps {
   setZoomLevel: (z: number | ((prev: number) => number)) => void;
   orientationAngle: number;
   hardwareZoomApplied?: boolean;
+  cameraStatus?: 'loading' | 'ready' | 'error';
+  cameraErrorMsg?: string | null;
+  onRetryCamera?: () => void;
+  onUserInteraction?: () => void;
 }
 
 export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
@@ -32,11 +36,15 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
   setZoomLevel,
   orientationAngle,
   hardwareZoomApplied = false,
+  cameraStatus = 'ready',
+  cameraErrorMsg = null,
+  onRetryCamera,
+  onUserInteraction,
 }) => {
   const [focusPoint, setFocusPoint] = useState<{ x: number; y: number } | null>(null);
   const [isZooming, setIsZooming] = useState(false);
   const touchDistanceRef = useRef<number | null>(null);
-  const zoomFadeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const zoomFadeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTapTimeRef = useRef<number>(0);
 
   const triggerZoomHUD = () => {
@@ -61,6 +69,7 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
 
   // Double tap to toggle 1x and 2x zoom, or single tap to focus
   const handleClickOrTap = (e: React.MouseEvent<HTMLDivElement>) => {
+    onUserInteraction?.();
     const now = Date.now();
     if (now - lastTapTimeRef.current < 280) {
       // Double-tap detected: toggle zoom 1x / 2x
@@ -75,6 +84,7 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
 
   // Smartphone Pinch-to-Zoom handlers
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    onUserInteraction?.();
     if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -107,20 +117,20 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
   const coordStr = formatCoordinates(stampData.latitude, stampData.longitude, stampSettings.coordFormat);
   const headingStr = formatHeading(stampData.heading);
 
-  // Position class for live overlay
+  // Position class for live overlay (clears bottom smartphone zoom/mode/shutter bar)
   const getPositionClasses = () => {
     switch (stampSettings.position) {
       case 'bottom-right':
-        return 'bottom-28 right-4 text-right items-end';
+        return 'bottom-52 sm:bottom-56 max-sm:landscape:bottom-36 right-3 sm:right-5 text-right items-end';
       case 'top-left':
-        return 'top-16 left-4 text-left items-start';
+        return 'top-16 sm:top-20 left-3 sm:left-5 text-left items-start';
       case 'top-right':
-        return 'top-16 right-4 text-right items-end';
+        return 'top-16 sm:top-20 right-3 sm:right-5 text-right items-end';
       case 'bottom-full':
-        return 'bottom-24 left-0 right-0 rounded-none w-full border-x-0 border-b-0';
+        return 'bottom-48 sm:bottom-52 max-sm:landscape:bottom-34 left-0 right-0 rounded-none w-full border-x-0 border-b-0';
       case 'bottom-left':
       default:
-        return 'bottom-28 left-4 text-left items-start';
+        return 'bottom-52 sm:bottom-56 max-sm:landscape:bottom-36 left-3 sm:left-5 text-left items-start';
     }
   };
 
@@ -147,8 +157,15 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
+  const scaleVal = stampSettings.fontSizeScale ?? 1.25;
+  const computedMaxWidth =
+    stampSettings.position === 'bottom-full'
+      ? '100%'
+      : `${Math.min(92, Math.max(50, Math.round(92 / Math.max(1, scaleVal))))}%`;
+
   return (
     <div
+      data-orientation={orientationAngle}
       onClick={handleClickOrTap}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
@@ -167,6 +184,42 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
         }}
         className="w-full h-full object-cover transition-transform duration-100 ease-out pointer-events-none"
       />
+
+      {/* Smartphone Camera Initializing / Permission Retry Overlay */}
+      {cameraStatus === 'loading' && (
+        <div className="absolute inset-0 z-25 bg-slate-950/90 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
+          <div className="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center mb-3 animate-pulse">
+            <Camera className="w-7 h-7 text-amber-400" />
+          </div>
+          <p className="text-sm font-bold text-white">กำลังเปิดกล้องสมาร์ทโฟน...</p>
+          <p className="text-xs text-slate-400 mt-1">กรุณากดอนุญาต (Allow) หากเบราว์เซอร์ถามสิทธิ์กล้อง</p>
+        </div>
+      )}
+
+      {cameraStatus === 'error' && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute inset-0 z-30 bg-slate-950/95 flex flex-col items-center justify-center p-6 text-center"
+        >
+          <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center mb-4">
+            <Camera className="w-8 h-8 text-rose-400" />
+          </div>
+          <h2 className="text-base font-bold text-white mb-1.5">ไม่สามารถเข้าถึงกล้องได้</h2>
+          <p className="text-xs text-slate-300 max-w-xs leading-relaxed mb-5">
+            {cameraErrorMsg || 'กรุณาอนุญาตการใช้งานกล้องใน Safari หรือ Chrome และตรวจสอบว่าเปิดผ่าน HTTPS'}
+          </p>
+          {onRetryCamera && (
+            <button
+              type="button"
+              onClick={() => onRetryCamera()}
+              className="min-h-[48px] px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm flex items-center gap-2 shadow-xl active:scale-95 transition-all"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>ลองเปิดกล้องอีกครั้ง</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Floating HUD Zoom Multiplier Badge on Pinch/Zoom */}
       {isZooming && (
@@ -235,8 +288,8 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
       <div
         className={`absolute z-20 pointer-events-none transition-all duration-150 ${getPositionClasses()}`}
         style={{
-          maxWidth: stampSettings.position === 'bottom-full' ? '100%' : '90%',
-          transform: `scale(${stampSettings.fontSizeScale ?? 1.25})`,
+          maxWidth: computedMaxWidth,
+          transform: `scale(${scaleVal})`,
           transformOrigin: getTransformOrigin(),
         }}
       >

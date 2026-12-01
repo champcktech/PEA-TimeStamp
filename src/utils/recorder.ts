@@ -1,5 +1,5 @@
 import { CapturedMedia, StampData, StampSettings } from '../types/camera';
-import { drawTimestampOverlay } from './stampRenderer';
+import { drawTimestampOverlay, loadPeaLogo } from './stampRenderer';
 
 export class CanvasVideoRecorder {
   private canvas: HTMLCanvasElement;
@@ -49,6 +49,8 @@ export class CanvasVideoRecorder {
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       try {
+        loadPeaLogo().catch(() => {});
+
         const w = this.videoElement.videoWidth || 1280;
         const h = this.videoElement.videoHeight || 720;
         this.canvas.width = w;
@@ -72,15 +74,17 @@ export class CanvasVideoRecorder {
           const cropX = (width - cropW) / 2;
           const cropY = (height - cropH) / 2;
 
-          // 1. Draw live camera frame
-          if (this.isMirrored) {
-            this.ctx.save();
-            this.ctx.translate(width, 0);
-            this.ctx.scale(-1, 1);
-            this.ctx.drawImage(this.videoElement, cropX, cropY, cropW, cropH, 0, 0, width, height);
-            this.ctx.restore();
-          } else {
-            this.ctx.drawImage(this.videoElement, cropX, cropY, cropW, cropH, 0, 0, width, height);
+          // 1. Draw live camera frame when video frame is ready
+          if (this.videoElement.readyState >= 2) {
+            if (this.isMirrored) {
+              this.ctx.save();
+              this.ctx.translate(width, 0);
+              this.ctx.scale(-1, 1);
+              this.ctx.drawImage(this.videoElement, cropX, cropY, cropW, cropH, 0, 0, width, height);
+              this.ctx.restore();
+            } else {
+              this.ctx.drawImage(this.videoElement, cropX, cropY, cropW, cropH, 0, 0, width, height);
+            }
           }
 
           // 2. Draw live timestamp overlay with real-time clock
@@ -106,16 +110,17 @@ export class CanvasVideoRecorder {
           }
         }
 
-        // Determine best supported MIME type
+        // Determine best supported MIME type (WebM for Android/Chrome, MP4 for iOS Safari)
         const candidates = [
           'video/webm;codecs=vp9,opus',
           'video/webm;codecs=vp8,opus',
           'video/webm',
+          'video/mp4;codecs=avc1,mp4a.40.2',
           'video/mp4',
         ];
         let mimeType = '';
         for (const candidate of candidates) {
-          if (MediaRecorder.isTypeSupported(candidate)) {
+          if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(candidate)) {
             mimeType = candidate;
             break;
           }

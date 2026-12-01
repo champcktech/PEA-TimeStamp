@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StampData } from '../types/camera';
 import { reverseGeocode } from '../utils/geo';
-import { X, Check, Zap, MapPin, Plus, RotateCcw, RotateCw, Sparkles } from 'lucide-react';
+import { X, Check, Zap, MapPin, Plus, RotateCcw, RotateCw } from 'lucide-react';
 
 interface QuickNoteDrawerProps {
   isOpen: boolean;
@@ -44,6 +44,19 @@ export const QuickNoteDrawer: React.FC<QuickNoteDrawerProps> = ({
   const [showManualGps, setShowManualGps] = useState(false);
   const [isLoadingAddress, setIsLoadingAddress] = useState(false);
   const [addressFetchSuccess, setAddressFetchSuccess] = useState(false);
+
+  // Sync latest live GPS coordinates and address whenever drawer opens
+  useEffect(() => {
+    if (isOpen) {
+      setPoleIdInput(stampData.poleId || 'PEA-01');
+      setSurveyTypeInput(stampData.surveyType || 'แก้ไขไฟฟ้าขัดข้อง');
+      setVoltageInput(stampData.voltageLevel || 'แรงสูง 22 kV');
+      setAddressInput(stampData.address || '');
+      setManualLat(stampData.latitude !== null ? stampData.latitude.toString() : '');
+      setManualLon(stampData.longitude !== null ? stampData.longitude.toString() : '');
+      setShowManualGps(false);
+    }
+  }, [isOpen, stampData.poleId, stampData.surveyType, stampData.voltageLevel, stampData.address, stampData.latitude, stampData.longitude]);
 
   if (!isOpen) return null;
 
@@ -109,9 +122,9 @@ export const QuickNoteDrawer: React.FC<QuickNoteDrawerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-slate-900 border border-amber-500/30 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh] text-slate-100">
+      <div className="w-full max-w-lg bg-slate-900 border border-amber-500/30 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] text-slate-100">
         {/* Grab Handle for mobile touch */}
-        <div className="w-12 h-1 bg-slate-700 rounded-full mx-auto my-3 sm:hidden" />
+        <div className="w-12 h-1 bg-slate-700 rounded-full mx-auto my-3 sm:hidden shrink-0" />
 
         {/* Header (Electrical Engineering Style) */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800 bg-slate-950/80">
@@ -320,7 +333,10 @@ export const QuickNoteDrawer: React.FC<QuickNoteDrawerProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950 flex gap-3">
+        <div
+          style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))' }}
+          className="px-4 pt-3 border-t border-slate-800 bg-slate-950 flex gap-3 shrink-0"
+        >
           <button
             onClick={onClose}
             className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold transition-colors"

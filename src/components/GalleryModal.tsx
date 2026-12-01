@@ -54,17 +54,18 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const handleShare = async (media: CapturedMedia) => {
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
+        const fileType = media.blob.type || (media.type === 'video' ? 'video/mp4' : 'image/jpeg');
         const file = new File(
           [media.blob],
           media.fileName,
-          { type: media.type === 'video' ? 'video/webm' : 'image/jpeg' }
+          { type: fileType }
         );
         await navigator.share({
-          title: 'TimeMark GPS Record',
+          title: 'PEATimeStamp GPS Record',
           text: `บันทึกเมื่อ: ${media.timestamp.toLocaleString()} พิกัด: ${media.metadata.latitude}, ${media.metadata.longitude}`,
           files: [file],
         });
-      } catch (err) {
+      } catch {
         // Fallback to link download if share cancelled or unsupported files
         handleDownload(media);
       }
@@ -87,43 +88,46 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full h-full max-w-6xl flex flex-col md:flex-row overflow-hidden text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="relative w-full h-[100dvh] max-w-6xl flex flex-col md:flex-row overflow-hidden text-slate-100">
         {/* Main Stage (Photo/Video Viewport) */}
-        <div className="flex-1 relative flex flex-col bg-slate-950">
+        <div className="flex-1 min-h-0 relative flex flex-col bg-slate-950">
           {/* Top Bar for viewer */}
-          <div className="flex items-center justify-between px-4 py-3 bg-slate-900/80 border-b border-slate-800 z-10">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-white truncate max-w-[200px] sm:max-w-md">
-                {currentItem ? currentItem.fileName : 'แกลเลอรี TimeMark'}
+          <div
+            style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}
+            className="flex items-center justify-between px-3 sm:px-4 pb-2.5 bg-slate-900/90 border-b border-slate-800 z-10 shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[160px] sm:max-w-md">
+                {currentItem ? currentItem.fileName : 'แกลเลอรี PEATimeStamp'}
               </span>
               {currentItem && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  {currentItem.type === 'video' ? 'วิดีโอประทับเวลา' : 'ภาพถ่ายประทับเวลา'}
+                <span className="hidden xs:inline text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+                  {currentItem.type === 'video' ? 'วิดีโอ' : 'ภาพถ่าย'}
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               {currentItem && (
                 <>
                   <button
                     onClick={() => setShowInfo(!showInfo)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+                    className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
                     title="ข้อมูลพิกัดและไฟล์"
                   >
                     <Info className="w-5 h-5 text-amber-400" />
                   </button>
                   <button
                     onClick={() => handleShare(currentItem)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+                    className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
                     title="แชร์ไฟล์ภาพ/วิดีโอ"
                   >
                     <Share2 className="w-5 h-5" />
                   </button>
                   <button
                     onClick={() => handleDownload(currentItem)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+                    className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
                     title="ดาวน์โหลดไฟล์ลงเครื่อง"
                   >
                     <Download className="w-5 h-5" />
@@ -137,7 +141,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                         }
                       }
                     }}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                    className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-lg text-red-400 hover:text-red-300 hover:bg-red-500/10"
                     title="ลบไฟล์"
                   >
                     <Trash2 className="w-5 h-5" />
@@ -146,7 +150,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               )}
               <button
                 onClick={onClose}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 ml-1"
+                className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 ml-0.5"
                 title="ปิดแกลเลอรี"
               >
                 <X className="w-6 h-6" />
@@ -155,10 +159,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           </div>
 
           {/* Media Display Area */}
-          <div className="flex-1 relative flex items-center justify-center p-2 sm:p-4 overflow-hidden bg-black/60">
+          <div className="flex-1 min-h-0 relative flex flex-col items-center justify-center p-2 sm:p-4 overflow-hidden bg-black/60">
             {currentItem ? (
               currentItem.type === 'video' ? (
-                <div className="relative w-full h-full flex items-center justify-center max-h-[75vh]">
+                <div className="relative w-full flex-1 min-h-0 flex items-center justify-center">
                   <video
                     src={currentItem.url}
                     controls
@@ -168,7 +172,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   />
                 </div>
               ) : (
-                <div className="relative w-full h-full flex items-center justify-center max-h-[75vh]">
+                <div className="relative w-full flex-1 min-h-0 flex items-center justify-center">
                   <img
                     src={currentItem.url}
                     alt={currentItem.fileName}
@@ -186,30 +190,30 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
               </div>
             )}
 
-            {/* Floating Mobile Action Bar at bottom of media viewer */}
+            {/* Mobile Action Bar below media preview (no overlap) */}
             {currentItem && (
-              <div className="absolute bottom-3 left-3 right-3 sm:hidden z-20 flex items-center gap-2 p-1.5 bg-slate-900/90 backdrop-blur-md rounded-2xl border border-slate-700/80 shadow-2xl">
+              <div className="w-full sm:hidden mt-2 flex items-center gap-2 p-1.5 bg-slate-900/95 rounded-2xl border border-slate-800 shadow-lg shrink-0">
                 <button
                   onClick={() => handleShare(currentItem)}
-                  className="flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow"
+                  className="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow"
                 >
                   <Share2 className="w-4 h-4" />
-                  <span>ส่ง LINE / แชร์</span>
+                  <span>ส่ง LINE / บันทึก</span>
                 </button>
                 <button
                   onClick={() => handleDownload(currentItem)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs flex items-center justify-center gap-1 border border-slate-700"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs flex items-center justify-center gap-1 border border-slate-700"
                   title="ดาวน์โหลด"
                 >
                   <Download className="w-4 h-4" />
-                  <span>บันทึก</span>
+                  <span>ดาวน์โหลด</span>
                 </button>
                 {currentItem.metadata.latitude !== null && currentItem.metadata.longitude !== null && (
                   <a
                     href={`https://www.google.com/maps?q=${currentItem.metadata.latitude},${currentItem.metadata.longitude}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 text-slate-300 font-medium text-xs flex items-center justify-center border border-slate-700"
+                    className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-800 text-slate-300 font-medium text-xs flex items-center justify-center border border-slate-700"
                     title="เปิด Google Maps"
                   >
                     <MapPin className="w-4 h-4 text-amber-400" />
@@ -329,7 +333,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         </div>
 
         {/* Sidebar / Thumbnails Reel */}
-        <div className="w-full md:w-72 bg-slate-900 border-t md:border-t-0 md:border-l border-slate-800 flex flex-col max-h-48 md:max-h-full">
+        <div
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+          className="w-full md:w-72 bg-slate-900 border-t md:border-t-0 md:border-l border-slate-800 flex flex-col max-h-36 md:max-h-full shrink-0"
+        >
           <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 text-amber-400" />

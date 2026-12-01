@@ -9,7 +9,8 @@ import { CameraControls } from './components/CameraControls';
 import { StampSettingsModal } from './components/StampSettingsModal';
 import { QuickNoteDrawer } from './components/QuickNoteDrawer';
 import { GalleryModal } from './components/GalleryModal';
-import { CheckCircle2, AlertCircle, Share2, Eye } from 'lucide-react';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { CheckCircle2, AlertCircle, Share2 } from 'lucide-react';
 
 const DEFAULT_STAMP_SETTINGS: StampSettings = {
   template: 'classic',
@@ -37,7 +38,10 @@ export default function App() {
   // Active camera stream & recorder instances
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
+  const recordAudioTrackRef = useRef<MediaStreamTrack | null>(null);
   const wakeLockRef = useRef<unknown>(null);
+  const hardwareZoomAppliedRef = useRef<boolean>(false);
+  const sensorPermissionRequestedRef = useRef<boolean>(false);
 
   // Mode: Photo or Video
   const [mode, setMode] = useState<'photo' | 'video'>('photo');
@@ -50,9 +54,10 @@ export default function App() {
   const [showGrid, setShowGrid] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [zoomLevel, setZoomLevel] = useState<number>(1);
-  const [isHardwareZoomSupported, setIsHardwareZoomSupported] = useState(false);
   const [hardwareZoomApplied, setHardwareZoomApplied] = useState(false);
   const [orientationAngle, setOrientationAngle] = useState<number>(0);
+  const [cameraStatus, setCameraStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [cameraErrorMsg, setCameraErrorMsg] = useState<string | null>(null);
 
   // Video Recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -67,7 +72,7 @@ export default function App() {
   // Stamp Data (GPS, Clock, Address, Electrical Asset Info)
   const [stampData, setStampData] = useState<StampData>({
     timestamp: new Date(),
-    latitude: 19.891025, // Coords matching user's photo sample
+    latitude: 19.891025,
     longitude: 99.223338,
     accuracy: 3,
     altitude: 460,
@@ -91,9 +96,10 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isQuickNotesOpen, setIsQuickNotesOpen] = useState(false);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [showInstallBanner, setShowInstallBanner] = useState(true);
 
   // Toast trigger helper
-  const showToast = (
+  const showToast = useCallback((
     text: string,
     type: 'success' | 'info' | 'error' = 'success',
     action?: { label: string; onClick: () => void }
@@ -101,8 +107,8 @@ export default function App() {
     setToastMessage({ text, type, action });
     setTimeout(() => {
       setToastMessage(null);
-    }, 3200);
-  };
+    }, 3400);
+  }, []);
 
   // Screen Wake Lock API for smartphones (keeps screen awake during camera use & recording)
   useEffect(() => {
@@ -215,17 +221,15 @@ export default function App() {
             heading: hdg !== null ? hdg : prev.heading,
           }));
 
-          // Automatically derive place / address from fresh coordinates
           updateAddressFromCoords(lat, lon, true);
         },
         (err) => {
           console.warn('Geolocation initial query error:', err.message);
-          // If browser GPS is denied or unavailable, resolve location for fallback coords
           if (stampData.latitude && stampData.longitude) {
             updateAddressFromCoords(stampData.latitude, stampData.longitude, false);
           }
         },
-        { enableHighAccuracy: true, timeout: 8000 }
+        { enableHighAccuracy: true, timeout: 10000 }
       );
 
       // Continuous watcher for moving surveyors
@@ -242,11 +246,10 @@ export default function App() {
             heading: position.coords.heading ?? prev.heading,
           }));
 
-          // Automatically re-geocode whenever inspector moves to a new pole (>35m)
           updateAddressFromCoords(lat, lon, false);
         },
         () => {},
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
       );
 
       return () => navigator.geolocation.clearWatch(watchId);
@@ -254,14 +257,16 @@ export default function App() {
   }, [updateAddressFromCoords, stampData.latitude, stampData.longitude]);
 
   useEffect(() => {
-    requestGeolocation();
+    const cleanup = requestGeolocation();
+    return () => {
+      if (typeof cleanup === 'function') cleanup();
+    };
   }, [requestGeolocation]);
 
-  // Compass heading from device orientation sensor if available
-  useEffect(() => {
+  // Compass heading from device orientation sensor (including iOS 13+ permission flow)
+  const attachCompassListener = useCallback(() => {
     const handleOrientation = (e: DeviceOrientationEvent) => {
       if (e.alpha !== null && !isNaN(e.alpha)) {
-        // alpha: 0 is north on iOS if webkitCompassHeading exists
         const heading = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading ?? (360 - e.alpha);
         setStampData((prev) => ({ ...prev, heading: Math.round(heading) }));
       }
@@ -269,17 +274,46 @@ export default function App() {
 
     if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
       window.addEventListener('deviceorientation', handleOrientation, true);
+      return () => window.removeEventListener('deviceorientation', handleOrientation, true);
     }
-    return () => {
-      if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
-        window.removeEventListener('deviceorientation', handleOrientation, true);
-      }
-    };
+    return undefined;
   }, []);
 
-  // Initialize camera stream (Physical smartphone camera)
+  useEffect(() => {
+    const cleanup = attachCompassListener();
+    return () => {
+      if (cleanup) cleanup();
+    };
+  }, [attachCompassListener]);
+
+  // Request iOS 13+ motion/compass permission safely on first tap
+  const handleUserInteraction = useCallback(async () => {
+    if (sensorPermissionRequestedRef.current) return;
+    sensorPermissionRequestedRef.current = true;
+    try {
+      const DevOrientation = DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+      if (typeof DevOrientation !== 'undefined' && typeof DevOrientation.requestPermission === 'function') {
+        const result = await DevOrientation.requestPermission();
+        if (result === 'granted') {
+          attachCompassListener();
+        }
+      }
+    } catch {
+      // Ignore if not iOS or denied
+    }
+  }, [attachCompassListener]);
+
+  // Initialize camera stream (Physical smartphone camera with video-first reliability)
   const initCamera = useCallback(async (facing: 'environment' | 'user') => {
-    // Stop existing stream
+    setCameraStatus('loading');
+    setCameraErrorMsg(null);
+    setTorchEnabled(false);
+    hardwareZoomAppliedRef.current = false;
+    setHardwareZoomApplied(false);
+
+    // Stop existing stream cleanly before requesting next camera
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -287,47 +321,77 @@ export default function App() {
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('getUserMedia is not supported');
+        throw new Error('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง หรือไม่ได้เชื่อมต่อผ่าน HTTPS');
       }
 
-      // Check available devices
+      const isPortrait = typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+
+      // Primary smartphone-optimized constraints (video-only on preview so mic permission never blocks camera)
+      const primaryConstraints: MediaStreamConstraints = {
+        video: {
+          facingMode: { ideal: facing },
+          width: { ideal: isPortrait ? 1080 : 1920 },
+          height: { ideal: isPortrait ? 1920 : 1080 },
+        },
+        audio: false,
+      };
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+      } catch {
+        // Fallback to minimal constraints for older smartphones
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facing },
+          audio: false,
+        });
+      }
+
+      streamRef.current = stream;
+
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        try {
+          await videoRef.current.play();
+        } catch {
+          // Autoplay promise handled gracefully on iOS Safari
+        }
+      }
+
+      // Check available devices after permission is granted
       try {
         const devices = await navigator.mediaDevices.enumerateDevices();
         const videoInputs = devices.filter((d) => d.kind === 'videoinput');
         setHasMultipleCameras(videoInputs.length > 1);
       } catch {}
 
-      // Smartphone optimized video constraints
-      const constraints: MediaStreamConstraints = {
-        video: {
-          facingMode: { ideal: facing },
-          width: { ideal: 1920, min: 640 },
-          height: { ideal: 1080, min: 480 },
-        },
-        audio: true, // For video recording
-      };
-
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      streamRef.current = stream;
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-
       // Check torch & zoom capabilities on smartphones
       const videoTrack = stream.getVideoTracks()[0];
       if (videoTrack) {
-        const capabilities = (videoTrack as unknown as { getCapabilities?: () => { torch?: boolean; zoom?: { min: number; max: number; step: number } } }).getCapabilities?.();
+        const capabilities = (videoTrack as unknown as {
+          getCapabilities?: () => { torch?: boolean; zoom?: { min: number; max: number; step: number } };
+        }).getCapabilities?.();
         setIsTorchSupported(Boolean(capabilities?.torch));
-        setIsHardwareZoomSupported(Boolean(capabilities?.zoom));
       }
+
+      setCameraStatus('ready');
     } catch (err) {
       console.warn('Physical camera access error:', err);
-      showToast('กรุณาอนุญาตการเข้าถึงกล้องในเบราวด์เซอร์ เพื่อใช้งานกล้องถ่ายภาพ', 'error');
-    }
-  }, []);
+      const errName = (err as { name?: string })?.name;
+      const msg =
+        errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+          ? 'สิทธิ์การเข้าถึงกล้องถูกปฏิเสธ กรุณาเปิดอนุญาตกล้องในการตั้งค่าเบราว์เซอร์ (Safari / Chrome) แล้วกดลองใหม่'
+          : errName === 'NotFoundError' || errName === 'DevicesNotFoundError'
+          ? 'ไม่พบกล้องบนอุปกรณ์นี้ กรุณาตรวจสอบการเชื่อมต่อกล้อง'
+          : 'ไม่สามารถเปิดกล้องได้ กรุณาเปิดผ่าน HTTPS และอนุญาตสิทธิ์กล้อง';
 
-  // Run camera initialization on mount
+      setCameraErrorMsg(msg);
+      setCameraStatus('error');
+      showToast('กรุณาอนุญาตการเข้าถึงกล้องในเบราว์เซอร์ เพื่อใช้งานกล้องถ่ายภาพ', 'error');
+    }
+  }, [showToast]);
+
+  // Run camera initialization on mount and when facingMode changes
   useEffect(() => {
     initCamera(facingMode);
     return () => {
@@ -343,43 +407,46 @@ export default function App() {
       const nextVal = typeof newZoom === 'function' ? newZoom(prev) : newZoom;
       const clamped = Math.max(1, Math.min(6, Math.round(nextVal * 10) / 10));
 
-      // Attempt hardware optical/sensor zoom if supported by mobile browser
       if (streamRef.current) {
         const track = streamRef.current.getVideoTracks()[0];
         if (track) {
-          const caps = (track as unknown as { getCapabilities?: () => { zoom?: { min: number; max: number; step: number } } }).getCapabilities?.();
+          const caps = (track as unknown as {
+            getCapabilities?: () => { zoom?: { min: number; max: number; step: number } };
+          }).getCapabilities?.();
           if (caps?.zoom) {
             const hwMin = caps.zoom.min || 1;
             const hwMax = caps.zoom.max || 8;
             const target = Math.max(hwMin, Math.min(hwMax, clamped));
-            (track as unknown as { applyConstraints: (c: unknown) => Promise<void> }).applyConstraints({
-              advanced: [{ zoom: target }],
-            }).then(() => {
-              setHardwareZoomApplied(true);
-            }).catch(() => {
-              setHardwareZoomApplied(false);
-            });
+            (track as unknown as { applyConstraints: (c: unknown) => Promise<void> })
+              .applyConstraints({ advanced: [{ zoom: target }] })
+              .then(() => {
+                hardwareZoomAppliedRef.current = true;
+                setHardwareZoomApplied(true);
+              })
+              .catch(() => {
+                hardwareZoomAppliedRef.current = false;
+                setHardwareZoomApplied(false);
+              });
           } else {
+            hardwareZoomAppliedRef.current = false;
             setHardwareZoomApplied(false);
           }
         }
       }
 
-      // Update active video recorder zoom
       if (recorderRef.current) {
-        recorderRef.current.setZoomLevel(hardwareZoomApplied ? 1 : clamped);
+        recorderRef.current.setZoomLevel(hardwareZoomAppliedRef.current ? 1 : clamped);
       }
 
       return clamped;
     });
-  }, [hardwareZoomApplied]);
+  }, []);
 
-  // Camera switch (Front / Back)
+  // Camera switch (Front / Back) - state change triggers initCamera via useEffect cleanly
   const handleSwitchCamera = () => {
     const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
+    handleZoomChange(1);
     setFacingMode(nextFacing);
-    handleZoomChange(1); // Reset zoom on camera switch
-    initCamera(nextFacing);
   };
 
   // Torch / Flashlight toggle
@@ -406,22 +473,48 @@ export default function App() {
     soundManager.muted = nextMute;
   };
 
-  // Quick Share helper for smartphone
+  // Safe auto-download helper (guards against iOS standalone PWA blob navigation)
+  const triggerDeviceSave = (media: CapturedMedia) => {
+    try {
+      const ua = navigator.userAgent.toLowerCase();
+      const isIOS = /iphone|ipad|ipod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+      if (isIOS && isStandalone) {
+        return;
+      }
+
+      const link = document.createElement('a');
+      link.href = media.url;
+      link.download = media.fileName;
+      link.rel = 'noopener';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(() => {
+        if (document.body.contains(link)) {
+          document.body.removeChild(link);
+        }
+      }, 300);
+    } catch (saveErr) {
+      console.warn('Auto save media error:', saveErr);
+    }
+  };
+
+  // Quick Share helper for smartphone (supports iOS MP4 & Android WebM/JPG)
   const handleQuickShare = async (media: CapturedMedia) => {
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
-        const file = new File(
-          [media.blob],
-          media.fileName,
-          { type: media.type === 'video' ? 'video/webm' : 'image/jpeg' }
-        );
+        const fileType = media.blob.type || (media.type === 'video' ? 'video/mp4' : 'image/jpeg');
+        const file = new File([media.blob], media.fileName, { type: fileType });
         await navigator.share({
-          title: 'TimeMark GPS Record',
+          title: 'PEATimeStamp GPS Record',
           text: `บันทึกเมื่อ ${media.timestamp.toLocaleTimeString()} พิกัด: ${media.metadata.latitude}, ${media.metadata.longitude}`,
           files: [file],
         });
       } catch {
-        // Fallback to gallery
         setIsGalleryOpen(true);
       }
     } else {
@@ -431,19 +524,18 @@ export default function App() {
 
   // Capture Photo Handler
   const handleCapturePhoto = async () => {
-    if (!videoRef.current) return;
+    if (!videoRef.current || cameraStatus !== 'ready') return;
+    handleUserInteraction();
 
-    // Trigger tactile shutter click and vibration
     soundManager.playShutter();
     soundManager.vibrate([20, 60, 20]);
 
-    // Visual shutter flash
     setIsShutterFlashing(true);
     setTimeout(() => setIsShutterFlashing(false), 240);
 
     try {
       const isMirrored = facingMode === 'user';
-      const effectiveZoom = hardwareZoomApplied ? 1 : zoomLevel;
+      const effectiveZoom = hardwareZoomAppliedRef.current ? 1 : zoomLevel;
       const captured = await captureStampedPhoto(
         videoRef.current,
         stampData,
@@ -452,29 +544,14 @@ export default function App() {
         effectiveZoom
       );
 
-      // Automatically save image file directly to device storage
-      try {
-        const link = document.createElement('a');
-        link.href = captured.url;
-        link.download = captured.fileName;
-        link.style.display = 'none';
-        document.body.appendChild(link);
-        link.click();
-        setTimeout(() => {
-          if (document.body.contains(link)) {
-            document.body.removeChild(link);
-          }
-        }, 300);
-      } catch (saveErr) {
-        console.warn('Auto save photo error:', saveErr);
-      }
+      triggerDeviceSave(captured);
 
       setMediaList((prev) => [captured, ...prev]);
       showToast(
-        '📸 บันทึกภาพลงเครื่องเรียบร้อยแล้ว!',
+        '📸 บันทึกภาพประทับเวลาแล้ว!',
         'success',
         {
-          label: 'ดูรูปภาพ',
+          label: 'แชร์ / บันทึก',
           onClick: () => handleQuickShare(captured),
         }
       );
@@ -484,17 +561,29 @@ export default function App() {
     }
   };
 
-  // Start Video Recording Handler
+  // Start Video Recording Handler (lazily acquires microphone audio with silent fallback)
   const handleStartVideoRecord = async () => {
-    if (!videoRef.current || isRecording) return;
+    if (!videoRef.current || isRecording || cameraStatus !== 'ready') return;
+    handleUserInteraction();
 
     try {
       soundManager.playRecordStart();
       soundManager.vibrate([40, 80, 40]);
 
-      const audioTrack = streamRef.current?.getAudioTracks()[0] || null;
+      let audioTrack: MediaStreamTrack | null = streamRef.current?.getAudioTracks()[0] || null;
+      if (!audioTrack && !isMuted && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioTrack = audioStream.getAudioTracks()[0] || null;
+          recordAudioTrackRef.current = audioTrack;
+        } catch {
+          // Mic denied/unavailable on phone: record video silently without failing
+          audioTrack = null;
+        }
+      }
+
       const isMirrored = facingMode === 'user';
-      const effectiveZoom = hardwareZoomApplied ? 1 : zoomLevel;
+      const effectiveZoom = hardwareZoomAppliedRef.current ? 1 : zoomLevel;
 
       const recorder = new CanvasVideoRecorder(videoRef.current, audioTrack, isMirrored, effectiveZoom);
       recorderRef.current = recorder;
@@ -502,7 +591,6 @@ export default function App() {
       setRecordDurationSec(0);
       setIsRecording(true);
 
-      // Start recording with continuous stamped overlay loop
       await recorder.start(
         () => stampData,
         () => stampSettings,
@@ -510,8 +598,12 @@ export default function App() {
       );
     } catch (err) {
       console.error('Failed to start video recording:', err);
+      if (recordAudioTrackRef.current) {
+        recordAudioTrackRef.current.stop();
+        recordAudioTrackRef.current = null;
+      }
       setIsRecording(false);
-      showToast('ไม่สามารถเริ่มบันทึกวิดีโอได้', 'error');
+      showToast('ไม่สามารถเริ่มบันทึกวิดีโอได้ (เบราว์เซอร์อาจไม่รองรับ)', 'error');
     }
   };
 
@@ -525,29 +617,18 @@ export default function App() {
 
       const capturedVideo = await recorderRef.current.stop(stampData);
       recorderRef.current = null;
+      if (recordAudioTrackRef.current) {
+        recordAudioTrackRef.current.stop();
+        recordAudioTrackRef.current = null;
+      }
       setIsRecording(false);
       setRecordDurationSec(0);
 
-      // Automatically save video file directly to device storage
-      try {
-        const link = document.createElement('a');
-        link.href = capturedVideo.url;
-        link.download = capturedVideo.fileName;
-        link.style.display = 'none';
-        document.body.appendChild(link);
-        link.click();
-        setTimeout(() => {
-          if (document.body.contains(link)) {
-            document.body.removeChild(link);
-          }
-        }, 300);
-      } catch (saveErr) {
-        console.warn('Auto save video error:', saveErr);
-      }
+      triggerDeviceSave(capturedVideo);
 
       setMediaList((prev) => [capturedVideo, ...prev]);
       showToast(
-        '🎥 บันทึกวิดีโอลงเครื่องเรียบร้อยแล้ว!',
+        '🎥 บันทึกวิดีโอประทับเวลาแล้ว!',
         'success',
         {
           label: 'ดูวิดีโอ / ส่งแชร์',
@@ -556,6 +637,10 @@ export default function App() {
       );
     } catch (err) {
       console.error('Failed to stop video recording:', err);
+      if (recordAudioTrackRef.current) {
+        recordAudioTrackRef.current.stop();
+        recordAudioTrackRef.current = null;
+      }
       setIsRecording(false);
       showToast('เกิดข้อผิดพลาดในการบันทึกวิดีโอ', 'error');
     }
@@ -577,7 +662,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [mode, isRecording, zoomLevel, stampData, stampSettings]);
+  }, [mode, isRecording, zoomLevel, stampData, stampSettings, cameraStatus]);
 
   // Delete media item from gallery
   const handleDeleteMedia = (id: string) => {
@@ -596,6 +681,25 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-[100dvh] max-h-[100dvh] overflow-hidden bg-black text-slate-100 flex flex-col font-sans select-none touch-none">
+      {/* Offline Field Indicator */}
+      <OfflineIndicator />
+
+      {/* Dismissible Mobile Install Prompt Banner (Top-right compact chip if installable) */}
+      {showInstallBanner && !isRecording && (
+        <div
+          style={{ top: 'max(3.5rem, calc(env(safe-area-inset-top, 0px) + 3rem))' }}
+          className="fixed right-3 z-30 flex items-center gap-1"
+        >
+          <PWAInstallButton variant="compact" />
+          <button
+            type="button"
+            onClick={() => setShowInstallBanner(false)}
+            className="sr-only"
+            aria-label="ซ่อนปุ่มติดตั้ง"
+          />
+        </div>
+      )}
+
       {/* Toast Notification Banner (Mobile optimized pill) */}
       {toastMessage && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 pointer-events-auto transition-all duration-300 max-w-[92vw]">
@@ -642,6 +746,10 @@ export default function App() {
           setZoomLevel={handleZoomChange}
           orientationAngle={orientationAngle}
           hardwareZoomApplied={hardwareZoomApplied}
+          cameraStatus={cameraStatus}
+          cameraErrorMsg={cameraErrorMsg}
+          onRetryCamera={() => initCamera(facingMode)}
+          onUserInteraction={handleUserInteraction}
         />
 
         {/* Camera Controls Layer (Thumb Ergonomics) */}
