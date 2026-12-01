@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { StampData, StampSettings } from '../types/camera';
 import { formatStampDateTime } from '../utils/stampRenderer';
 import { formatCoordinates, formatHeading } from '../utils/geo';
@@ -15,6 +15,8 @@ interface CameraViewfinderProps {
   isShutterFlashing: boolean;
   zoomLevel: number;
   setZoomLevel: (z: number | ((prev: number) => number)) => void;
+  minZoom?: number;
+  maxZoom?: number;
   orientationAngle: number;
   hardwareZoomApplied?: boolean;
   cameraStatus?: 'loading' | 'ready' | 'error';
@@ -34,6 +36,8 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
   isShutterFlashing,
   zoomLevel,
   setZoomLevel,
+  minZoom = 1,
+  maxZoom = 6,
   orientationAngle,
   hardwareZoomApplied = false,
   cameraStatus = 'ready',
@@ -43,9 +47,46 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
 }) => {
   const [focusPoint, setFocusPoint] = useState<{ x: number; y: number } | null>(null);
   const [isZooming, setIsZooming] = useState(false);
+  const [streamDims, setStreamDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const touchDistanceRef = useRef<number | null>(null);
   const zoomFadeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTapTimeRef = useRef<number>(0);
+
+  // Measure available viewfinder stage between top header & bottom controls
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+
+    const updateSize = () => {
+      setStageSize({ w: el.clientWidth, h: el.clientHeight });
+    };
+    updateSize();
+
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Track intrinsic stream resolution whenever metadata loads
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+
+    const handleMeta = () => {
+      if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        setStreamDims({ w: videoEl.videoWidth, h: videoEl.videoHeight });
+      }
+    };
+    handleMeta();
+    videoEl.addEventListener('loadedmetadata', handleMeta);
+    videoEl.addEventListener('resize', handleMeta);
+    return () => {
+      videoEl.removeEventListener('loadedmetadata', handleMeta);
+      videoEl.removeEventListener('resize', handleMeta);
+    };
+  }, [videoRef, cameraStatus]);
 
   const triggerZoomHUD = () => {
     setIsZooming(true);
@@ -61,7 +102,6 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     const y = e.clientY - rect.top;
     setFocusPoint({ x, y });
 
-    // Clear after animation
     setTimeout(() => {
       setFocusPoint(null);
     }, 1500);
@@ -72,7 +112,6 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     onUserInteraction?.();
     const now = Date.now();
     if (now - lastTapTimeRef.current < 280) {
-      // Double-tap detected: toggle zoom 1x / 2x
       setZoomLevel((prev) => (prev > 1.2 ? 1 : 2));
       triggerZoomHUD();
       lastTapTimeRef.current = 0;
@@ -102,7 +141,7 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
       touchDistanceRef.current = newDistance;
 
       setZoomLevel((prev) => {
-        const next = Math.max(1, Math.min(6, prev * (ratio > 1 ? 1.05 : 0.95)));
+        const next = Math.max(minZoom, Math.min(maxZoom, prev * (ratio > 1 ? 1.05 : 0.95)));
         return Math.round(next * 10) / 10;
       });
       triggerZoomHUD();
@@ -113,24 +152,50 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     touchDistanceRef.current = null;
   };
 
+  // Compute uncropped WYSIWYG frame dimensions matching true 1x sensor FOV
+  const isPortraitStage = stageSize.h >= stageSize.w;
+  const streamAspect = streamDims.w > 0 && streamDims.h > 0 ? streamDims.w / streamDims.h : 0;
+  let targetAspect: number;
+  if (isPortraitStage) {
+    // If stream is already portrait (3:4 or 9:16), match it exactly so 0% is cropped;
+    // otherwise frame a clean 3:4 portrait window rather than extreme 9:20 zoom crop.
+    targetAspect = streamAspect > 0 && streamAspect < 1 ? streamAspect : 3 / 4;
+  } else {
+    // In landscape, match native landscape stream aspect (4:3 or 16:9) for 0% crop
+    targetAspect = streamAspect >= 1 ? streamAspect : 4 / 3;
+  }
+
+  let frameWidth: number | undefined;
+  let frameHeight: number | undefined;
+  if (stageSize.w > 0 && stageSize.h > 0) {
+    const stageAspect = stageSize.w / stageSize.h;
+    if (stageAspect > targetAspect) {
+      frameHeight = stageSize.h;
+      frameWidth = Math.round(stageSize.h * targetAspect);
+    } else {
+      frameWidth = stageSize.w;
+      frameHeight = Math.round(stageSize.w / targetAspect);
+    }
+  }
+
   const { timeStr, dateStr } = formatStampDateTime(stampData.timestamp, stampSettings.dateStyle);
   const coordStr = formatCoordinates(stampData.latitude, stampData.longitude, stampSettings.coordFormat);
   const headingStr = formatHeading(stampData.heading);
 
-  // Position class for live overlay (clears bottom smartphone zoom/mode/shutter bar)
+  // Position class for live overlay inside the camera frame (matches saved photo position 1:1)
   const getPositionClasses = () => {
     switch (stampSettings.position) {
       case 'bottom-right':
-        return 'bottom-52 sm:bottom-56 max-sm:landscape:bottom-36 right-3 sm:right-5 text-right items-end';
+        return 'bottom-3 right-3 sm:bottom-4 sm:right-4 text-right items-end';
       case 'top-left':
-        return 'top-16 sm:top-20 left-3 sm:left-5 text-left items-start';
+        return 'top-3 left-3 sm:top-4 sm:left-4 text-left items-start';
       case 'top-right':
-        return 'top-16 sm:top-20 right-3 sm:right-5 text-right items-end';
+        return 'top-3 right-3 sm:top-4 sm:right-4 text-right items-end';
       case 'bottom-full':
-        return 'bottom-48 sm:bottom-52 max-sm:landscape:bottom-34 left-0 right-0 rounded-none w-full border-x-0 border-b-0';
+        return 'bottom-0 left-0 right-0 rounded-none w-full border-x-0 border-b-0';
       case 'bottom-left':
       default:
-        return 'bottom-52 sm:bottom-56 max-sm:landscape:bottom-36 left-3 sm:left-5 text-left items-start';
+        return 'bottom-3 left-3 sm:bottom-4 sm:left-4 text-left items-start';
     }
   };
 
@@ -165,25 +230,35 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
 
   return (
     <div
+      ref={stageRef}
       data-orientation={orientationAngle}
-      onClick={handleClickOrTap}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      className="relative w-full h-full flex items-center justify-center overflow-hidden bg-black select-none touch-none"
+      className="relative w-full h-full flex items-center justify-center overflow-hidden bg-black select-none touch-none pt-[max(3.5rem,env(safe-area-inset-top,0px))] pb-[max(11.75rem,calc(10.75rem+env(safe-area-inset-bottom,0px)))] max-sm:landscape:pt-12 max-sm:landscape:pb-28"
     >
-      {/* Live Video Element with scale & mirror */}
-      <video
-        ref={videoRef}
-        playsInline
-        muted
-        autoPlay
-        style={{
-          transform: `${!hardwareZoomApplied && zoomLevel > 1 ? `scale(${zoomLevel})` : ''} ${isMirrored ? 'scaleX(-1)' : ''}`,
-          transformOrigin: 'center center',
-        }}
-        className="w-full h-full object-cover transition-transform duration-100 ease-out pointer-events-none"
-      />
+      {/* WYSIWYG Camera Frame Box (True 1x uncropped field of view) */}
+      <div
+        onClick={handleClickOrTap}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        style={
+          frameWidth && frameHeight
+            ? { width: `${frameWidth}px`, height: `${frameHeight}px` }
+            : { width: '100%', height: '100%' }
+        }
+        className="relative flex items-center justify-center overflow-hidden bg-black rounded-lg sm:rounded-xl shadow-2xl"
+      >
+        {/* Live Video Element with scale & mirror */}
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          autoPlay
+          style={{
+            transform: `${!hardwareZoomApplied && zoomLevel > 1 ? `scale(${zoomLevel})` : ''} ${isMirrored ? 'scaleX(-1)' : ''}`,
+            transformOrigin: 'center center',
+          }}
+          className="w-full h-full object-cover transition-transform duration-100 ease-out pointer-events-none"
+        />
 
       {/* Smartphone Camera Initializing / Permission Retry Overlay */}
       {cameraStatus === 'loading' && (
@@ -223,7 +298,7 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
 
       {/* Floating HUD Zoom Multiplier Badge on Pinch/Zoom */}
       {isZooming && (
-        <div className="absolute top-20 z-30 pointer-events-none flex flex-col items-center animate-in fade-in zoom-in-90 duration-150">
+        <div className="absolute top-3 z-30 pointer-events-none flex flex-col items-center animate-in fade-in zoom-in-90 duration-150">
           <div className="px-3.5 py-1 rounded-full bg-slate-950/85 backdrop-blur-md border border-amber-400/80 shadow-2xl flex items-center gap-1.5 ring-2 ring-amber-400/20">
             <span className="text-amber-400 font-bold text-[11px] uppercase tracking-wider">ซูม</span>
             <span className="text-white font-mono-numbers font-black text-sm">{zoomLevel.toFixed(1)}×</span>
@@ -273,7 +348,7 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
 
       {/* Live Recording HUD Header */}
       {isRecording && (
-        <div className="absolute top-14 left-0 right-0 flex items-center justify-center z-20 pointer-events-none">
+        <div className="absolute top-3 left-0 right-0 flex items-center justify-center z-20 pointer-events-none">
           <div className="bg-slate-950/85 backdrop-blur-md px-4 py-1.5 rounded-full flex items-center gap-2.5 border border-red-500/40 shadow-lg shadow-red-950/40">
             <span className="w-2.5 h-2.5 bg-red-500 rounded-full animate-rec" />
             <span className="text-xs font-semibold uppercase tracking-wider text-red-400">REC</span>
@@ -439,6 +514,7 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

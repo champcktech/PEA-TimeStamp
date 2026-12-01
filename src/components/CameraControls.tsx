@@ -43,6 +43,8 @@ interface CameraControlsProps {
   poleId?: string;
   zoomLevel: number;
   setZoomLevel: (z: number | ((prev: number) => number)) => void;
+  minZoom?: number;
+  maxZoom?: number;
 }
 
 export const CameraControls: React.FC<CameraControlsProps> = ({
@@ -72,6 +74,8 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
   poleId,
   zoomLevel,
   setZoomLevel,
+  minZoom = 1,
+  maxZoom = 6,
 }) => {
   const formatTimer = (sec: number) => {
     const mins = Math.floor(sec / 60);
@@ -193,7 +197,7 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setZoomLevel((prev) => Math.max(1, Math.round((prev - 0.2) * 10) / 10));
+              setZoomLevel((prev) => Math.max(minZoom, Math.round((prev - 0.2) * 10) / 10));
             }}
             className="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition-all text-xs"
             title="ลดระยะซูม (-0.2x)"
@@ -201,44 +205,51 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
             <Minus className="w-3.5 h-3.5" />
           </button>
 
-          {/* Quick Zoom Presets: 1x, 2x, 3x, 5x */}
-          <div className="flex items-center gap-0.5 sm:gap-1">
-            {[1, 2, 3, 5].map((z) => {
-              const isActive = Math.abs(zoomLevel - z) < 0.15;
-              return (
-                <button
-                  key={z}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setZoomLevel(z);
-                  }}
-                  className={`min-w-[34px] sm:min-w-[36px] h-7 sm:h-8 px-2 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
-                    isActive
-                      ? 'bg-amber-400 text-slate-950 shadow-md scale-105 font-extrabold ring-1 ring-amber-300'
-                      : 'text-white/80 hover:text-white hover:bg-white/10'
-                  }`}
-                  title={`ซูม ${z} เท่า`}
-                >
-                  {z}×
-                </button>
-              );
-            })}
-          </div>
+          {/* Quick Zoom Presets: optional ultra-wide + 1x, 2x, 3x, 5x */}
+          {(() => {
+            const presets = minZoom < 1 ? [minZoom, 1, 2, 3, 5] : [1, 2, 3, 5];
+            return (
+              <>
+                <div className="flex items-center gap-0.5 sm:gap-1">
+                  {presets.map((z) => {
+                    const isActive = Math.abs(zoomLevel - z) < 0.12;
+                    return (
+                      <button
+                        key={z}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setZoomLevel(z);
+                        }}
+                        className={`min-w-[34px] sm:min-w-[36px] h-7 sm:h-8 px-2 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                          isActive
+                            ? 'bg-amber-400 text-slate-950 shadow-md scale-105 font-extrabold ring-1 ring-amber-300'
+                            : 'text-white/80 hover:text-white hover:bg-white/10'
+                        }`}
+                        title={`ซูม ${z} เท่า`}
+                      >
+                        {z}×
+                      </button>
+                    );
+                  })}
+                </div>
 
-          {/* Current non-preset zoom indicator (e.g. 1.4x, 2.6x) */}
-          {![1, 2, 3, 5].some((z) => Math.abs(zoomLevel - z) < 0.15) && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold font-mono-numbers shadow-sm animate-in fade-in">
-              {zoomLevel.toFixed(1)}×
-            </span>
-          )}
+                {/* Current non-preset zoom indicator */}
+                {!presets.some((z) => Math.abs(zoomLevel - z) < 0.12) && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold font-mono-numbers shadow-sm animate-in fade-in">
+                    {zoomLevel.toFixed(1)}×
+                  </span>
+                )}
+              </>
+            );
+          })()}
 
           {/* Zoom In Button (+0.2x) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setZoomLevel((prev) => Math.min(6, Math.round((prev + 0.2) * 10) / 10));
+              setZoomLevel((prev) => Math.min(maxZoom, Math.round((prev + 0.2) * 10) / 10));
             }}
             className="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition-all text-xs"
             title="เพิ่มระยะซูม (+0.2x)"

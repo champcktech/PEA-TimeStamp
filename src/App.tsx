@@ -54,6 +54,8 @@ export default function App() {
   const [showGrid, setShowGrid] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [minZoom, setMinZoom] = useState<number>(1);
+  const [maxZoom, setMaxZoom] = useState<number>(6);
   const [hardwareZoomApplied, setHardwareZoomApplied] = useState(false);
   const [orientationAngle, setOrientationAngle] = useState<number>(0);
   const [cameraStatus, setCameraStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -326,13 +328,13 @@ export default function App() {
 
       const isPortrait = typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
 
-      // Primary smartphone-optimized constraints (video-only on preview so mic permission never blocks camera)
+      // Primary smartphone-optimized constraints: request 4:3 / 3:4 full-sensor field of view (true 1x without 16:9 EIS crop)
       const primaryConstraints: MediaStreamConstraints = {
         video: {
           facingMode: { ideal: facing },
-          width: { ideal: isPortrait ? 1080 : 1920 },
-          height: { ideal: isPortrait ? 1920 : 1080 },
-          aspectRatio: { ideal: isPortrait ? 9 / 16 : 16 / 9 },
+          width: { ideal: isPortrait ? 1440 : 1920 },
+          height: { ideal: isPortrait ? 1920 : 1440 },
+          aspectRatio: { ideal: isPortrait ? 3 / 4 : 4 / 3 },
         },
         audio: false,
       };
@@ -366,13 +368,39 @@ export default function App() {
         setHasMultipleCameras(videoInputs.length > 1);
       } catch {}
 
-      // Check torch & zoom capabilities on smartphones
+      // Check torch & zoom capabilities on smartphones and ensure camera starts at true 1x
       const videoTrack = stream.getVideoTracks()[0];
       if (videoTrack) {
         const capabilities = (videoTrack as unknown as {
           getCapabilities?: () => { torch?: boolean; zoom?: { min: number; max: number; step: number } };
         }).getCapabilities?.();
         setIsTorchSupported(Boolean(capabilities?.torch));
+
+        if (capabilities?.zoom) {
+          const hwMin = capabilities.zoom.min ?? 1;
+          const hwMax = capabilities.zoom.max ?? 6;
+          const safeMin = hwMin < 1 ? Math.round(hwMin * 10) / 10 : 1;
+          const safeMax = Math.min(8, Math.max(6, Math.round(hwMax * 10) / 10));
+          setMinZoom(safeMin);
+          setMaxZoom(safeMax);
+
+          const startZoom = hwMin <= 1 ? 1 : hwMin;
+          setZoomLevel(startZoom);
+          (videoTrack as unknown as { applyConstraints: (c: unknown) => Promise<void> })
+            .applyConstraints({ advanced: [{ zoom: startZoom }] })
+            .then(() => {
+              hardwareZoomAppliedRef.current = true;
+              setHardwareZoomApplied(true);
+            })
+            .catch(() => {
+              hardwareZoomAppliedRef.current = false;
+              setHardwareZoomApplied(false);
+            });
+        } else {
+          setMinZoom(1);
+          setMaxZoom(6);
+          setZoomLevel(1);
+        }
       }
 
       setCameraStatus('ready');
@@ -406,7 +434,7 @@ export default function App() {
   const handleZoomChange = useCallback((newZoom: number | ((prev: number) => number)) => {
     setZoomLevel((prev) => {
       const nextVal = typeof newZoom === 'function' ? newZoom(prev) : newZoom;
-      const clamped = Math.max(1, Math.min(6, Math.round(nextVal * 10) / 10));
+      const clamped = Math.max(minZoom, Math.min(maxZoom, Math.round(nextVal * 10) / 10));
 
       if (streamRef.current) {
         const track = streamRef.current.getVideoTracks()[0];
@@ -436,12 +464,12 @@ export default function App() {
       }
 
       if (recorderRef.current) {
-        recorderRef.current.setZoomLevel(hardwareZoomAppliedRef.current ? 1 : clamped);
+        recorderRef.current.setZoomLevel(hardwareZoomAppliedRef.current ? 1 : Math.max(1, clamped));
       }
 
       return clamped;
     });
-  }, []);
+  }, [minZoom, maxZoom]);
 
   // Camera switch (Front / Back) - state change triggers initCamera via useEffect cleanly
   const handleSwitchCamera = () => {
@@ -745,6 +773,8 @@ export default function App() {
           isShutterFlashing={isShutterFlashing}
           zoomLevel={zoomLevel}
           setZoomLevel={handleZoomChange}
+          minZoom={minZoom}
+          maxZoom={maxZoom}
           orientationAngle={orientationAngle}
           hardwareZoomApplied={hardwareZoomApplied}
           cameraStatus={cameraStatus}
@@ -781,6 +811,8 @@ export default function App() {
           poleId={stampData.poleId}
           zoomLevel={zoomLevel}
           setZoomLevel={handleZoomChange}
+          minZoom={minZoom}
+          maxZoom={maxZoom}
         />
       </main>
 
