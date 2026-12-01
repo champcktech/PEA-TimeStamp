@@ -1,5 +1,6 @@
 import { CapturedMedia, StampData, StampSettings } from '../types/camera';
 import { drawTimestampOverlay, loadPeaLogo } from './stampRenderer';
+import { computeCaptureGeometry } from './photoCapture';
 
 export class CanvasVideoRecorder {
   private canvas: HTMLCanvasElement;
@@ -22,11 +23,9 @@ export class CanvasVideoRecorder {
     this.zoomLevel = zoomLevel;
 
     this.canvas = document.createElement('canvas');
-    // Ensure reasonable recording dimensions (e.g. 1280x720 or native)
-    const w = videoElement.videoWidth || 1280;
-    const h = videoElement.videoHeight || 720;
-    this.canvas.width = w;
-    this.canvas.height = h;
+    const { outW, outH } = computeCaptureGeometry(videoElement, zoomLevel, 720, 720);
+    this.canvas.width = outW;
+    this.canvas.height = outH;
 
     const context = this.canvas.getContext('2d', { alpha: false });
     if (!context) {
@@ -51,10 +50,9 @@ export class CanvasVideoRecorder {
       try {
         loadPeaLogo().catch(() => {});
 
-        const w = this.videoElement.videoWidth || 1280;
-        const h = this.videoElement.videoHeight || 720;
-        this.canvas.width = w;
-        this.canvas.height = h;
+        const { outW, outH } = computeCaptureGeometry(this.videoElement, this.zoomLevel, 720, 720);
+        this.canvas.width = outW;
+        this.canvas.height = outH;
 
         this.recordedChunks = [];
         this.isRecording = true;
@@ -67,12 +65,12 @@ export class CanvasVideoRecorder {
           const width = this.canvas.width;
           const height = this.canvas.height;
 
-          // Crop for zoom
-          const z = Math.max(1, this.zoomLevel);
-          const cropW = width / z;
-          const cropH = height / z;
-          const cropX = (width - cropW) / 2;
-          const cropY = (height - cropH) / 2;
+          const { cropX, cropY, cropW, cropH } = computeCaptureGeometry(
+            this.videoElement,
+            this.zoomLevel,
+            720,
+            720
+          );
 
           // 1. Draw live camera frame when video frame is ready
           if (this.videoElement.readyState >= 2) {

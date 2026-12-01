@@ -332,6 +332,7 @@ export default function App() {
           facingMode: { ideal: facing },
           width: { ideal: isPortrait ? 1080 : 1920 },
           height: { ideal: isPortrait ? 1920 : 1080 },
+          aspectRatio: { ideal: isPortrait ? 9 / 16 : 16 / 9 },
         },
         audio: false,
       };
