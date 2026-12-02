@@ -379,22 +379,15 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
         {stampSettings.template === 'classic' ? (
           /* Thai Official TimeMark Layout (Identical to user's uploaded reference image) */
           <div className="flex flex-col select-none">
-            {/* PEA Official Logo & Title Header */}
+            {/* PEA Organization Text Header */}
             {stampSettings.showLogo && (
-              <div className="flex items-center gap-2 mb-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
-                <img
-                  src="/pea-logo.png"
-                  alt="PEA Logo"
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-amber-400 shadow-md object-cover bg-purple-900"
-                />
-                <div className="flex flex-col text-left leading-tight">
-                  <span className="text-xs sm:text-sm font-bold text-white tracking-wide">
-                    การไฟฟ้าส่วนภูมิภาค
-                  </span>
-                  <span className="text-[9px] sm:text-[10px] text-amber-300 font-semibold tracking-wider font-mono-numbers">
-                    PROVINCIAL ELECTRICITY AUTHORITY
-                  </span>
-                </div>
+              <div className="flex flex-col text-left leading-tight mb-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+                <span className="text-xs sm:text-sm font-bold text-white tracking-wide">
+                  {stampSettings.logoText || 'การไฟฟ้าส่วนภูมิภาค สาขาฝาง'}
+                </span>
+                <span className="text-[9px] sm:text-[10px] text-amber-300 font-semibold tracking-wider font-mono-numbers">
+                  PROVINCIAL ELECTRICITY AUTHORITY
+                </span>
               </div>
             )}
 

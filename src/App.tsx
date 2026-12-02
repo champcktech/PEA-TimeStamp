@@ -18,7 +18,7 @@ const DEFAULT_STAMP_SETTINGS: StampSettings = {
   dateStyle: 'thai',
   coordFormat: 'decimal',
   showLogo: true,
-  logoText: 'การไฟฟ้าส่วนภูมิภาค',
+  logoText: 'การไฟฟ้าส่วนภูมิภาค สาขาฝาง',
   showAddress: true,
   showCoords: true,
   showDateTime: true,

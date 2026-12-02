@@ -284,8 +284,7 @@ export const StampSettingsModal: React.FC<StampSettingsModalProps> = ({
                   className="w-4 h-4 rounded text-amber-500 focus:ring-0"
                 />
                 <div className="flex items-center gap-2">
-                  <img src="/pea-logo.png" alt="PEA Logo" className="w-5 h-5 rounded-full object-cover ring-1 ring-amber-400" />
-                  <span className="font-semibold text-white">โลโก้ การไฟฟ้าส่วนภูมิภาค (PEA)</span>
+                  <span className="font-semibold text-white">การไฟฟ้าส่วนภูมิภาค สาขาฝาง</span>
                 </div>
               </label>
 

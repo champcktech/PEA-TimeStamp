@@ -62,97 +62,11 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-let peaLogoImage: HTMLImageElement | null = null;
-let peaLogoLoadingPromise: Promise<HTMLImageElement | null> | null = null;
-
 /**
- * Preload and cache the official PEA emblem logo for Canvas rendering
+ * Kept for backwards compatibility with capture/recorder callers
  */
 export function loadPeaLogo(): Promise<HTMLImageElement | null> {
-  if (peaLogoImage && peaLogoImage.complete && peaLogoImage.naturalWidth > 0) {
-    return Promise.resolve(peaLogoImage);
-  }
-  if (peaLogoLoadingPromise) {
-    return peaLogoLoadingPromise;
-  }
-  peaLogoLoadingPromise = new Promise((resolve) => {
-    if (typeof window === 'undefined') {
-      resolve(null);
-      return;
-    }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = '/pea-logo.png';
-    img.onload = () => {
-      peaLogoImage = img;
-      resolve(img);
-    };
-    img.onerror = () => {
-      resolve(null);
-    };
-  });
-  return peaLogoLoadingPromise;
-}
-
-// Preload immediately in browser
-if (typeof window !== 'undefined') {
-  loadPeaLogo();
-}
-
-/**
- * Draw circular PEA logo with clean boundary clip and golden outer ring
- */
-function drawCircularPeaLogo(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  x: number,
-  y: number,
-  size: number
-) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.clip();
-  ctx.drawImage(img, x, y, size, size);
-  ctx.restore();
-
-  // Outer gold ring
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
-  ctx.lineWidth = Math.max(2, size * 0.045);
-  ctx.strokeStyle = '#F2A900';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-  ctx.shadowBlur = 4;
-  ctx.stroke();
-  ctx.restore();
-}
-
-/**
- * Fallback vector badge in case image is loading
- */
-function drawFallbackPeaEmblem(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number
-) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
-  ctx.fillStyle = '#6B1D76'; // PEA Purple
-  ctx.fill();
-  ctx.lineWidth = Math.max(2, size * 0.045);
-  ctx.strokeStyle = '#F2A900'; // PEA Gold
-  ctx.stroke();
-
-  ctx.font = `800 ${Math.round(size * 0.36)}px 'Oswald', sans-serif`;
-  ctx.fillStyle = '#F2A900';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('PEA', x + size / 2, y + size / 2);
-  ctx.restore();
+  return Promise.resolve(null);
 }
 
 /**
@@ -274,10 +188,9 @@ function drawThaiTimeMarkTemplate(
   const linesCount = hasElectricalTag ? 3.4 : 2.35;
   const boxHeight = Math.round(coordSize * linesCount + boxPadY * 2);
 
-  // Logo dimensions
+  // Organization header dimensions (text-only without emblem logo)
   const showLogo = Boolean(settings.showLogo);
-  const logoSize = Math.round(52 * scale);
-  const logoBlockHeight = showLogo ? logoSize + Math.round(14 * scale) : 0;
+  const logoBlockHeight = showLogo ? Math.round(54 * scale) : 0;
 
   // Calculate layout heights
   const timeHeight = timeSize * 0.85;
@@ -307,27 +220,21 @@ function drawThaiTimeMarkTemplate(
 
   let curY = startY;
 
-  // --- 0. Brand Header: Official PEA Circular Logo & Name ---
+  // --- 0. Brand Header: PEA Branch Name (No circular emblem) ---
   if (showLogo) {
-    if (peaLogoImage && peaLogoImage.complete && peaLogoImage.naturalWidth > 0) {
-      drawCircularPeaLogo(ctx, peaLogoImage, startX, curY, logoSize);
-    } else {
-      drawFallbackPeaEmblem(ctx, startX, curY, logoSize);
-    }
-
-    const brandTextX = startX + logoSize + Math.round(14 * scale);
+    const orgTitle = settings.logoText || 'การไฟฟ้าส่วนภูมิภาค สาขาฝาง';
     ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
     ctx.shadowBlur = Math.round(6 * scale);
     ctx.shadowOffsetX = Math.round(1 * scale);
     ctx.shadowOffsetY = Math.round(2 * scale);
 
-    ctx.font = `700 ${Math.round(22 * scale)}px 'Prompt', sans-serif`;
+    ctx.font = `700 ${Math.round(23 * scale)}px 'Prompt', sans-serif`;
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('การไฟฟ้าส่วนภูมิภาค', brandTextX, curY + Math.round(22 * scale));
+    ctx.fillText(orgTitle, startX, curY + Math.round(22 * scale));
 
     ctx.font = `700 ${Math.round(12 * scale)}px 'Plus Jakarta Sans', sans-serif`;
     ctx.fillStyle = accent;
-    ctx.fillText('PROVINCIAL ELECTRICITY AUTHORITY', brandTextX, curY + Math.round(42 * scale));
+    ctx.fillText('PROVINCIAL ELECTRICITY AUTHORITY', startX, curY + Math.round(42 * scale));
 
     curY += logoBlockHeight;
   }
@@ -463,20 +370,11 @@ function drawSurveyTemplate(
   ctx.fillStyle = accent;
   ctx.fillRect(boxX, boxY, boxWidth, Math.round(38 * scale));
 
-  let bannerTextX = boxX + Math.round(18 * scale);
-  if (settings.showLogo) {
-    const badgeSize = Math.round(28 * scale);
-    if (peaLogoImage && peaLogoImage.complete && peaLogoImage.naturalWidth > 0) {
-      drawCircularPeaLogo(ctx, peaLogoImage, boxX + Math.round(10 * scale), boxY + Math.round(5 * scale), badgeSize);
-    } else {
-      drawFallbackPeaEmblem(ctx, boxX + Math.round(10 * scale), boxY + Math.round(5 * scale), badgeSize);
-    }
-    bannerTextX = boxX + badgeSize + Math.round(18 * scale);
-  }
-
+  const bannerTextX = boxX + Math.round(18 * scale);
+  const orgTitle = settings.logoText || 'การไฟฟ้าส่วนภูมิภาค สาขาฝาง';
   ctx.font = `700 ${Math.round(20 * scale)}px 'Prompt', sans-serif`;
   ctx.fillStyle = '#0F172A';
-  ctx.fillText('📋 การไฟฟ้าส่วนภูมิภาค - ตรวจงานภาคสนาม (PEA FIELD RECORD)', bannerTextX, boxY + Math.round(26 * scale));
+  ctx.fillText(`📋 ${orgTitle} - ตรวจงานภาคสนาม (PEA FIELD RECORD)`, bannerTextX, boxY + Math.round(26 * scale));
 
   // Two-column grid inside
   const col1X = boxX + pad;

@@ -108,15 +108,12 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
         }}
         className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between gap-1 pb-2 bg-gradient-to-b from-black/90 via-black/55 to-transparent"
       >
-        {/* Left slot: PEA Emblem, Electrical Survey Tag & GPS Accuracy badge */}
+        {/* Left slot: PEA Branch Tag, Electrical Survey Tag & GPS Accuracy badge */}
         <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-          <div className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-purple-950/85 border border-purple-500/50 shadow-sm shrink-0">
-            <img
-              src="/pea-logo.png"
-              alt="PEA Logo"
-              className="w-4 h-4 sm:w-5 sm:h-5 rounded-full object-cover ring-1 ring-amber-400"
-            />
-            <span className="hidden min-[380px]:inline text-[10px] sm:text-[11px] font-bold text-white tracking-tight">PEA</span>
+          <div className="flex items-center px-2 py-1 rounded-lg bg-purple-950/85 border border-purple-500/50 shadow-sm shrink-0">
+            <span className="text-[10px] sm:text-[11px] font-bold text-white tracking-tight whitespace-nowrap">
+              กฟภ. สาขาฝาง
+            </span>
           </div>
 
           {/* Electrical Survey Pro badge & Active Pole ID */}
