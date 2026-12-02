@@ -49,6 +49,8 @@ export default function App() {
   // Camera hardware state
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [hasMultipleCameras, setHasMultipleCameras] = useState(false);
+  const [backLenses, setBackLenses] = useState<Array<{ deviceId: string; label: string; shortLabel: string }>>([]);
+  const [activeBackDeviceId, setActiveBackDeviceId] = useState<string | null>(null);
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [isTorchSupported, setIsTorchSupported] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
@@ -307,8 +309,8 @@ export default function App() {
     }
   }, [attachCompassListener]);
 
-  // Initialize camera stream (Physical smartphone camera with video-first reliability)
-  const initCamera = useCallback(async (facing: 'environment' | 'user') => {
+  // Initialize camera stream (Physical smartphone camera tuned for native 1x wide FOV)
+  const initCamera = useCallback(async (facing: 'environment' | 'user', preferredDeviceId: string | null = null) => {
     setCameraStatus('loading');
     setCameraErrorMsg(null);
     setTorchEnabled(false);
@@ -327,28 +329,113 @@ export default function App() {
       }
 
       const isPortrait = typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+      const targetRatio = isPortrait ? 3 / 4 : 4 / 3;
+      const sourceConstraint: MediaTrackConstraints =
+        facing === 'environment' && preferredDeviceId
+          ? { deviceId: { exact: preferredDeviceId } }
+          : { facingMode: { ideal: facing } };
 
-      // Primary smartphone-optimized constraints: request 4:3 / 3:4 full-sensor field of view (true 1x without 16:9 EIS crop)
-      const primaryConstraints: MediaStreamConstraints = {
-        video: {
-          facingMode: { ideal: facing },
-          width: { ideal: isPortrait ? 1440 : 1920 },
-          height: { ideal: isPortrait ? 1920 : 1440 },
-          aspectRatio: { ideal: isPortrait ? 3 / 4 : 4 / 3 },
-        },
-        audio: false,
-      };
-
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
-      } catch {
-        // Fallback to minimal constraints for older smartphones
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing },
+      // Try native 4:3 / 3:4 full-sensor constraints with resizeMode: 'none' first so Chrome/Android
+      // won't take a 16:9 EIS-cropped stream and crop it a second time down to 3:4.
+      // Avoid requesting 1920px height/width which often forces 1080p 16:9 video mode with EIS crop.
+      const attemptConstraints: MediaStreamConstraints[] = [
+        {
+          video: {
+            ...sourceConstraint,
+            aspectRatio: { ideal: targetRatio },
+            width: { ideal: isPortrait ? 1080 : 1440 },
+            height: { ideal: isPortrait ? 1440 : 1080 },
+            resizeMode: 'none',
+          } as MediaTrackConstraints,
           audio: false,
-        });
+        },
+        {
+          video: {
+            ...sourceConstraint,
+            aspectRatio: { ideal: targetRatio },
+            width: { ideal: isPortrait ? 1080 : 1440 },
+            height: { ideal: isPortrait ? 1440 : 1080 },
+          },
+          audio: false,
+        },
+        {
+          video: sourceConstraint,
+          audio: false,
+        },
+      ];
+
+      let stream: MediaStream | null = null;
+      let lastErr: unknown = null;
+      for (const constraints of attemptConstraints) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
       }
+
+      if (!stream) {
+        throw lastErr || new Error('Unable to open camera');
+      }
+
+      let videoTrack = stream.getVideoTracks()[0];
+
+      // If browser still delivered a cropped 16:9 / 9:16 stream (common when 1440x1080 isn't a native step),
+      // nudge it to standard uncropped 1280x960 / 960x1280 native 4:3 sensor format.
+      if (videoTrack) {
+        const initialSettings = videoTrack.getSettings?.();
+        if (initialSettings?.width && initialSettings?.height) {
+          const deliveredRatio = initialSettings.width / initialSettings.height;
+          if (deliveredRatio > 1.5 || deliveredRatio < 0.65) {
+            try {
+              await videoTrack.applyConstraints({
+                aspectRatio: { ideal: targetRatio },
+                width: { ideal: isPortrait ? 960 : 1280 },
+                height: { ideal: isPortrait ? 1280 : 960 },
+              });
+            } catch {
+              // Keep existing working stream if device only supports one mode
+            }
+          }
+        }
+      }
+
+      // Inspect enumerated cameras after permission is granted to build rear lens switcher
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+        setHasMultipleCameras(videoInputs.length > 1);
+
+        const rearCandidates = videoInputs.filter((d) => {
+          const lbl = d.label.toLowerCase();
+          const isFront =
+            lbl.includes('front') ||
+            lbl.includes('user') ||
+            lbl.includes('facetime') ||
+            lbl.includes('selfie') ||
+            lbl.includes('หน้า');
+          return !isFront;
+        });
+
+        const formattedRear = rearCandidates.map((d, idx) => {
+          const lbl = d.label.toLowerCase();
+          let shortLabel = `เลนส์ ${idx + 1}`;
+          if (lbl.includes('ultra')) shortLabel = '0.5×';
+          else if (lbl.includes('tele')) shortLabel = '2×';
+          else if (lbl.includes('macro')) shortLabel = 'Macro';
+          else if (lbl.includes('dual') || lbl.includes('triple') || lbl.includes('wide') || lbl.includes('camera2 0')) {
+            shortLabel = '1×';
+          }
+          return { deviceId: d.deviceId, label: d.label || `Camera ${idx + 1}`, shortLabel };
+        });
+        setBackLenses(formattedRear);
+
+        const currentDevId = videoTrack?.getSettings?.().deviceId || null;
+        if (facing === 'environment' && currentDevId) {
+          setActiveBackDeviceId(currentDevId);
+        }
+      } catch {}
 
       streamRef.current = stream;
 
@@ -361,15 +448,8 @@ export default function App() {
         }
       }
 
-      // Check available devices after permission is granted
-      try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const videoInputs = devices.filter((d) => d.kind === 'videoinput');
-        setHasMultipleCameras(videoInputs.length > 1);
-      } catch {}
-
       // Check torch & zoom capabilities on smartphones and ensure camera starts at true 1x
-      const videoTrack = stream.getVideoTracks()[0];
+      videoTrack = stream.getVideoTracks()[0];
       if (videoTrack) {
         const capabilities = (videoTrack as unknown as {
           getCapabilities?: () => { torch?: boolean; zoom?: { min: number; max: number; step: number } };
@@ -377,25 +457,34 @@ export default function App() {
         setIsTorchSupported(Boolean(capabilities?.torch));
 
         if (capabilities?.zoom) {
-          const hwMin = capabilities.zoom.min ?? 1;
-          const hwMax = capabilities.zoom.max ?? 6;
-          const safeMin = hwMin < 1 ? Math.round(hwMin * 10) / 10 : 1;
-          const safeMax = Math.min(8, Math.max(6, Math.round(hwMax * 10) / 10));
-          setMinZoom(safeMin);
-          setMaxZoom(safeMax);
+          const rawMin = capabilities.zoom.min ?? 1;
+          const rawMax = capabilities.zoom.max ?? 6;
+          // Some older drivers report percentage zoom (100..800) instead of ratio (1..8)
+          const isNormalized = rawMin > 0 && rawMin < 10 && rawMax <= 30;
 
-          const startZoom = hwMin <= 1 ? 1 : hwMin;
-          setZoomLevel(startZoom);
-          (videoTrack as unknown as { applyConstraints: (c: unknown) => Promise<void> })
-            .applyConstraints({ advanced: [{ zoom: startZoom }] })
-            .then(() => {
-              hardwareZoomAppliedRef.current = true;
-              setHardwareZoomApplied(true);
-            })
-            .catch(() => {
-              hardwareZoomAppliedRef.current = false;
-              setHardwareZoomApplied(false);
-            });
+          if (isNormalized) {
+            const safeMin = rawMin < 1 ? Math.round(rawMin * 10) / 10 : 1;
+            const safeMax = Math.min(8, Math.max(6, Math.round(rawMax * 10) / 10));
+            setMinZoom(safeMin);
+            setMaxZoom(safeMax);
+
+            const startZoom = rawMin <= 1 ? 1 : rawMin;
+            setZoomLevel(startZoom);
+            (videoTrack as unknown as { applyConstraints: (c: unknown) => Promise<void> })
+              .applyConstraints({ advanced: [{ zoom: startZoom }] })
+              .then(() => {
+                hardwareZoomAppliedRef.current = true;
+                setHardwareZoomApplied(true);
+              })
+              .catch(() => {
+                hardwareZoomAppliedRef.current = false;
+                setHardwareZoomApplied(false);
+              });
+          } else {
+            setMinZoom(1);
+            setMaxZoom(6);
+            setZoomLevel(1);
+          }
         } else {
           setMinZoom(1);
           setMaxZoom(6);
@@ -422,12 +511,13 @@ export default function App() {
 
   // Run camera initialization on mount and when facingMode changes
   useEffect(() => {
-    initCamera(facingMode);
+    initCamera(facingMode, facingMode === 'environment' ? activeBackDeviceId : null);
     return () => {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facingMode, initCamera]);
 
   // Unified Zoom Change handler (handles hardware camera sensor zoom + digital crop fallback)
@@ -442,7 +532,7 @@ export default function App() {
           const caps = (track as unknown as {
             getCapabilities?: () => { zoom?: { min: number; max: number; step: number } };
           }).getCapabilities?.();
-          if (caps?.zoom) {
+          if (caps?.zoom && caps.zoom.min > 0 && caps.zoom.min < 10 && caps.zoom.max <= 30) {
             const hwMin = caps.zoom.min || 1;
             const hwMax = caps.zoom.max || 8;
             const target = Math.max(hwMin, Math.min(hwMax, clamped));
@@ -476,6 +566,13 @@ export default function App() {
     const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
     handleZoomChange(1);
     setFacingMode(nextFacing);
+  };
+
+  // Switch between physical rear camera lenses (e.g., Ultra-Wide / 1x Wide / Telephoto)
+  const handleSelectBackLens = (deviceId: string) => {
+    setActiveBackDeviceId(deviceId);
+    handleZoomChange(1);
+    initCamera('environment', deviceId);
   };
 
   // Torch / Flashlight toggle
@@ -779,7 +876,7 @@ export default function App() {
           hardwareZoomApplied={hardwareZoomApplied}
           cameraStatus={cameraStatus}
           cameraErrorMsg={cameraErrorMsg}
-          onRetryCamera={() => initCamera(facingMode)}
+          onRetryCamera={() => initCamera(facingMode, facingMode === 'environment' ? activeBackDeviceId : null)}
           onUserInteraction={handleUserInteraction}
         />
 
@@ -794,6 +891,10 @@ export default function App() {
           recordDurationSec={recordDurationSec}
           onSwitchCamera={handleSwitchCamera}
           hasMultipleCameras={hasMultipleCameras}
+          facingMode={facingMode}
+          backLenses={backLenses}
+          activeBackDeviceId={activeBackDeviceId}
+          onSelectBackLens={handleSelectBackLens}
           showGrid={showGrid}
           setShowGrid={setShowGrid}
           torchEnabled={torchEnabled}

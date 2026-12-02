@@ -16,6 +16,12 @@ import {
   Plus,
 } from 'lucide-react';
 
+interface BackLensOption {
+  deviceId: string;
+  label: string;
+  shortLabel: string;
+}
+
 interface CameraControlsProps {
   mode: 'photo' | 'video';
   setMode: (mode: 'photo' | 'video') => void;
@@ -26,6 +32,10 @@ interface CameraControlsProps {
   recordDurationSec: number;
   onSwitchCamera: () => void;
   hasMultipleCameras: boolean;
+  facingMode?: 'environment' | 'user';
+  backLenses?: BackLensOption[];
+  activeBackDeviceId?: string | null;
+  onSelectBackLens?: (deviceId: string) => void;
   showGrid: boolean;
   setShowGrid: React.Dispatch<React.SetStateAction<boolean>>;
   torchEnabled: boolean;
@@ -57,6 +67,10 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
   recordDurationSec,
   onSwitchCamera,
   hasMultipleCameras,
+  facingMode = 'environment',
+  backLenses = [],
+  activeBackDeviceId = null,
+  onSelectBackLens,
   showGrid,
   setShowGrid,
   torchEnabled,
@@ -181,89 +195,118 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
         </div>
       </header>
 
-      {/* Bottom Control Zone with mobile safe-area padding */}
+      {/* Bottom Control Zone with compact mobile safe-area padding */}
       <footer
         style={{
-          paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))',
-          paddingLeft: 'max(1rem, env(safe-area-inset-left, 0px))',
-          paddingRight: 'max(1rem, env(safe-area-inset-right, 0px))',
+          paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom, 0px))',
+          paddingLeft: 'max(0.75rem, env(safe-area-inset-left, 0px))',
+          paddingRight: 'max(0.75rem, env(safe-area-inset-right, 0px))',
         }}
-        className="absolute bottom-0 left-0 right-0 z-30 flex flex-col items-center pt-2 max-sm:landscape:pt-1 bg-gradient-to-t from-black via-black/85 to-transparent select-none"
+        className="absolute bottom-0 left-0 right-0 z-30 flex flex-col items-center pt-1.5 max-sm:landscape:pt-1 bg-gradient-to-t from-black via-black/85 to-transparent select-none"
       >
-        {/* Smartphone Zoom Presets Bar (Always visible & tap-able above shutter/modes) */}
-        <div className="flex items-center gap-1 mb-2 max-sm:landscape:mb-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-black/70 backdrop-blur-md rounded-full border border-white/20 shadow-xl pointer-events-auto">
-          {/* Zoom Out Button (-0.2x) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setZoomLevel((prev) => Math.max(minZoom, Math.round((prev - 0.2) * 10) / 10));
-            }}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition-all text-xs"
-            title="ลดระยะซูม (-0.2x)"
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
+        {/* Physical Rear Lens Selector (shown when smartphone exposes multiple back lenses) + Zoom Presets */}
+        <div className="flex items-center justify-center flex-wrap gap-1.5 mb-1.5 max-sm:landscape:mb-1 max-w-full">
+          {facingMode === 'environment' && backLenses.length > 1 && onSelectBackLens && !isRecording && (
+            <div className="flex items-center gap-0.5 px-1.5 py-0.5 bg-black/75 backdrop-blur-md rounded-full border border-white/20 shadow-lg pointer-events-auto">
+              {backLenses.slice(0, 3).map((lens, idx) => {
+                const isSelected = activeBackDeviceId === lens.deviceId;
+                return (
+                  <button
+                    key={lens.deviceId}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectBackLens(lens.deviceId);
+                    }}
+                    className={`min-w-[32px] h-6 px-2 rounded-full text-[11px] font-bold transition-all ${
+                      isSelected
+                        ? 'bg-emerald-400 text-slate-950 shadow'
+                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                    }`}
+                    title={lens.label}
+                  >
+                    {lens.shortLabel || `L${idx + 1}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-          {/* Quick Zoom Presets: optional ultra-wide + 1x, 2x, 3x, 5x */}
-          {(() => {
-            const presets = minZoom < 1 ? [minZoom, 1, 2, 3, 5] : [1, 2, 3, 5];
-            return (
-              <>
-                <div className="flex items-center gap-0.5 sm:gap-1">
-                  {presets.map((z) => {
-                    const isActive = Math.abs(zoomLevel - z) < 0.12;
-                    return (
-                      <button
-                        key={z}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setZoomLevel(z);
-                        }}
-                        className={`min-w-[34px] sm:min-w-[36px] h-7 sm:h-8 px-2 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
-                          isActive
-                            ? 'bg-amber-400 text-slate-950 shadow-md scale-105 font-extrabold ring-1 ring-amber-300'
-                            : 'text-white/80 hover:text-white hover:bg-white/10'
-                        }`}
-                        title={`ซูม ${z} เท่า`}
-                      >
-                        {z}×
-                      </button>
-                    );
-                  })}
-                </div>
+          {/* Smartphone Zoom Presets Bar */}
+          <div className="flex items-center gap-0.5 px-1.5 py-0.5 sm:px-2 sm:py-0.5 bg-black/75 backdrop-blur-md rounded-full border border-white/20 shadow-xl pointer-events-auto">
+            {/* Zoom Out Button (-0.2x) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomLevel((prev) => Math.max(minZoom, Math.round((prev - 0.2) * 10) / 10));
+              }}
+              className="w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition-all text-xs"
+              title="ลดระยะซูม (-0.2x)"
+            >
+              <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+            </button>
 
-                {/* Current non-preset zoom indicator */}
-                {!presets.some((z) => Math.abs(zoomLevel - z) < 0.12) && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold font-mono-numbers shadow-sm animate-in fade-in">
-                    {zoomLevel.toFixed(1)}×
-                  </span>
-                )}
-              </>
-            );
-          })()}
+            {/* Quick Zoom Presets: optional ultra-wide + 1x, 2x, 3x, 5x */}
+            {(() => {
+              const presets = minZoom < 1 ? [minZoom, 1, 2, 3, 5] : [1, 2, 3, 5];
+              return (
+                <>
+                  <div className="flex items-center gap-0.5">
+                    {presets.map((z) => {
+                      const isActive = Math.abs(zoomLevel - z) < 0.12;
+                      return (
+                        <button
+                          key={z}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setZoomLevel(z);
+                          }}
+                          className={`min-w-[30px] sm:min-w-[34px] h-6 sm:h-7 px-1.5 sm:px-2 rounded-full flex items-center justify-center text-[11px] sm:text-xs font-bold transition-all ${
+                            isActive
+                              ? 'bg-amber-400 text-slate-950 shadow-md scale-105 font-extrabold ring-1 ring-amber-300'
+                              : 'text-white/80 hover:text-white hover:bg-white/10'
+                          }`}
+                          title={`ซูม ${z} เท่า`}
+                        >
+                          {z}×
+                        </button>
+                      );
+                    })}
+                  </div>
 
-          {/* Zoom In Button (+0.2x) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setZoomLevel((prev) => Math.min(maxZoom, Math.round((prev + 0.2) * 10) / 10));
-            }}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition-all text-xs"
-            title="เพิ่มระยะซูม (+0.2x)"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
+                  {/* Current non-preset zoom indicator */}
+                  {!presets.some((z) => Math.abs(zoomLevel - z) < 0.12) && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-extrabold font-mono-numbers shadow-sm animate-in fade-in">
+                      {zoomLevel.toFixed(1)}×
+                    </span>
+                  )}
+                </>
+              );
+            })()}
+
+            {/* Zoom In Button (+0.2x) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomLevel((prev) => Math.min(maxZoom, Math.round((prev + 0.2) * 10) / 10));
+              }}
+              className="w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 active:scale-95 transition-all text-xs"
+              title="เพิ่มระยะซูม (+0.2x)"
+            >
+              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Mode Selector Tabs (Photo vs Video) */}
         {!isRecording && (
-          <div className="flex items-center gap-1 mb-2.5 sm:mb-3.5 max-sm:landscape:mb-1.5 p-1 bg-black/65 backdrop-blur-md rounded-full border border-white/15 shadow-lg">
+          <div className="flex items-center gap-1 mb-1.5 sm:mb-2.5 max-sm:landscape:mb-1 p-0.5 bg-black/65 backdrop-blur-md rounded-full border border-white/15 shadow-lg">
             <button
               onClick={() => setMode('photo')}
-              className={`min-h-[34px] sm:min-h-[38px] px-3.5 sm:px-4 py-1 rounded-full text-xs font-bold tracking-wide transition-all whitespace-nowrap ${
+              className={`min-h-[30px] sm:min-h-[34px] px-3 sm:px-4 py-1 rounded-full text-[11px] sm:text-xs font-bold tracking-wide transition-all whitespace-nowrap ${
                 mode === 'photo'
                   ? 'bg-amber-400 text-slate-950 shadow-md scale-102'
                   : 'text-slate-300 hover:text-white'
@@ -273,7 +316,7 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
             </button>
             <button
               onClick={() => setMode('video')}
-              className={`min-h-[34px] sm:min-h-[38px] px-3.5 sm:px-4 py-1 rounded-full text-xs font-bold tracking-wide transition-all whitespace-nowrap ${
+              className={`min-h-[30px] sm:min-h-[34px] px-3 sm:px-4 py-1 rounded-full text-[11px] sm:text-xs font-bold tracking-wide transition-all whitespace-nowrap ${
                 mode === 'video'
                   ? 'bg-red-500 text-white shadow-md scale-102'
                   : 'text-slate-300 hover:text-white'
@@ -313,7 +356,7 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
             {mode === 'photo' ? (
               <button
                 onClick={onCapturePhoto}
-                className="group relative w-[74px] h-[74px] sm:w-20 sm:h-20 max-sm:landscape:w-14 max-sm:landscape:h-14 rounded-full border-4 border-white/95 p-1.5 flex items-center justify-center active:scale-90 transition-transform cursor-pointer shadow-2xl hover:border-amber-400"
+                className="group relative w-[66px] h-[66px] sm:w-[74px] sm:h-[74px] max-sm:landscape:w-14 max-sm:landscape:h-14 rounded-full border-4 border-white/95 p-1.5 flex items-center justify-center active:scale-90 transition-transform cursor-pointer shadow-2xl hover:border-amber-400"
                 title="กดถ่ายภาพประทับเวลา (Shutter)"
               >
                 <div className="w-full h-full rounded-full bg-white group-hover:bg-amber-400 transition-colors shadow-inner flex items-center justify-center ring-2 ring-amber-400/30" />
@@ -321,17 +364,17 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
             ) : isRecording ? (
               <button
                 onClick={onStopVideoRecord}
-                className="relative w-[74px] h-[74px] sm:w-20 sm:h-20 max-sm:landscape:w-14 max-sm:landscape:h-14 rounded-full border-4 border-red-500 p-1.5 flex items-center justify-center active:scale-95 transition-transform cursor-pointer shadow-xl shadow-red-950/70"
+                className="relative w-[66px] h-[66px] sm:w-[74px] sm:h-[74px] max-sm:landscape:w-14 max-sm:landscape:h-14 rounded-full border-4 border-red-500 p-1.5 flex items-center justify-center active:scale-95 transition-transform cursor-pointer shadow-xl shadow-red-950/70"
                 title="หยุดบันทึกวิดีโอ"
               >
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-md bg-red-500 flex items-center justify-center shadow">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-red-500 flex items-center justify-center shadow">
                   <Square className="w-5 h-5 text-white fill-white" />
                 </div>
               </button>
             ) : (
               <button
                 onClick={onStartVideoRecord}
-                className="group relative w-[74px] h-[74px] sm:w-20 sm:h-20 max-sm:landscape:w-14 max-sm:landscape:h-14 rounded-full border-4 border-red-500/90 p-1.5 flex items-center justify-center active:scale-90 transition-transform cursor-pointer shadow-2xl hover:border-red-400"
+                className="group relative w-[66px] h-[66px] sm:w-[74px] sm:h-[74px] max-sm:landscape:w-14 max-sm:landscape:h-14 rounded-full border-4 border-red-500/90 p-1.5 flex items-center justify-center active:scale-90 transition-transform cursor-pointer shadow-2xl hover:border-red-400"
                 title="เริ่มบันทึกวิดีโอประทับเวลา"
               >
                 <div className="w-full h-full rounded-full bg-red-500 group-hover:bg-red-400 transition-colors flex items-center justify-center shadow-inner">

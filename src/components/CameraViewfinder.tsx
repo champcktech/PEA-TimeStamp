@@ -69,21 +69,29 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  // Track intrinsic stream resolution whenever metadata loads
+  // Track intrinsic stream resolution whenever metadata or playback updates
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!videoEl) return;
 
     const handleMeta = () => {
       if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-        setStreamDims({ w: videoEl.videoWidth, h: videoEl.videoHeight });
+        setStreamDims((prev) =>
+          prev.w === videoEl.videoWidth && prev.h === videoEl.videoHeight
+            ? prev
+            : { w: videoEl.videoWidth, h: videoEl.videoHeight }
+        );
       }
     };
     handleMeta();
     videoEl.addEventListener('loadedmetadata', handleMeta);
+    videoEl.addEventListener('loadeddata', handleMeta);
+    videoEl.addEventListener('playing', handleMeta);
     videoEl.addEventListener('resize', handleMeta);
     return () => {
       videoEl.removeEventListener('loadedmetadata', handleMeta);
+      videoEl.removeEventListener('loadeddata', handleMeta);
+      videoEl.removeEventListener('playing', handleMeta);
       videoEl.removeEventListener('resize', handleMeta);
     };
   }, [videoRef, cameraStatus]);
@@ -232,9 +240,9 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     <div
       ref={stageRef}
       data-orientation={orientationAngle}
-      className="relative w-full h-full flex items-center justify-center overflow-hidden bg-black select-none touch-none pt-[max(3.5rem,env(safe-area-inset-top,0px))] pb-[max(11.75rem,calc(10.75rem+env(safe-area-inset-bottom,0px)))] max-sm:landscape:pt-12 max-sm:landscape:pb-28"
+      className="relative w-full h-full flex items-center justify-center overflow-hidden bg-black select-none touch-none pt-[max(3rem,env(safe-area-inset-top,0px))] pb-[max(9.5rem,calc(8.75rem+env(safe-area-inset-bottom,0px)))] max-sm:landscape:pt-11 max-sm:landscape:pb-24"
     >
-      {/* WYSIWYG Camera Frame Box (True 1x uncropped field of view) */}
+      {/* WYSIWYG Camera Frame Box (True 1x uncropped field of view & native phone scale) */}
       <div
         onClick={handleClickOrTap}
         onTouchStart={handleTouchStart}
@@ -245,7 +253,7 @@ export const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
             ? { width: `${frameWidth}px`, height: `${frameHeight}px` }
             : { width: '100%', height: '100%' }
         }
-        className="relative flex items-center justify-center overflow-hidden bg-black rounded-lg sm:rounded-xl shadow-2xl"
+        className="relative flex items-center justify-center overflow-hidden bg-black rounded-none sm:rounded-xl shadow-2xl"
       >
         {/* Live Video Element with scale & mirror */}
         <video
