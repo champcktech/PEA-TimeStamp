@@ -359,7 +359,7 @@ export default function App() {
           audio: false,
         },
         {
-          video: sourceConstraint,
+          video: { facingMode: { ideal: facing } },
           audio: false,
         },
       ];
@@ -408,7 +408,7 @@ export default function App() {
         setHasMultipleCameras(videoInputs.length > 1);
 
         const rearCandidates = videoInputs.filter((d) => {
-          const lbl = d.label.toLowerCase();
+          const lbl = (d.label || '').toLowerCase();
           const isFront =
             lbl.includes('front') ||
             lbl.includes('user') ||
@@ -419,7 +419,7 @@ export default function App() {
         });
 
         const formattedRear = rearCandidates.map((d, idx) => {
-          const lbl = d.label.toLowerCase();
+          const lbl = (d.label || '').toLowerCase();
           let shortLabel = `เลนส์ ${idx + 1}`;
           if (lbl.includes('ultra')) shortLabel = '0.5×';
           else if (lbl.includes('tele')) shortLabel = '2×';

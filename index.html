@@ -22,6 +22,63 @@
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased overflow-hidden select-none">
     <div id="root"></div>
+    <script>
+      (function () {
+        var rootEl = document.getElementById('root');
+        function showBootFallback(reason) {
+          if (!rootEl || rootEl.childElementCount > 0 || window.__APP_MOUNTED__) return;
+          rootEl.innerHTML =
+            '<div style="position:fixed;inset:0;background:#020617;color:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;">' +
+            '<div style="max-width:340px;width:100%;background:#0f172a;border:1px solid #334155;border-radius:20px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,0.6);">' +
+            '<div style="font-size:16px;font-weight:700;color:#fbbf24;margin-bottom:8px;">กำลังอัปเดตเวอร์ชันใหม่</div>' +
+            '<div style="font-size:13px;color:#cbd5e1;line-height:1.6;margin-bottom:16px;">พบแคชเวอร์ชันเก่าค้างอยู่ในเครื่อง กดปุ่มด้านล่างเพื่อล้างแคชและเปิดแอปใหม่ทันที</div>' +
+            (reason ? '<div style="font-size:11px;color:#94a3b8;background:#020617;border-radius:10px;padding:8px;margin-bottom:14px;word-break:break-word;">' + String(reason).replace(/</g, '&lt;') + '</div>' : '') +
+            '<button id="__pea_recover_btn" style="width:100%;min-height:46px;border:none;border-radius:12px;background:#fbbf24;color:#020617;font-weight:700;font-size:14px;cursor:pointer;">ล้างแคชและเปิดแอปใหม่</button>' +
+            '</div></div>';
+          var btn = document.getElementById('__pea_recover_btn');
+          if (btn) {
+            btn.onclick = function () { window.__peaClearCacheAndReload(); };
+          }
+        }
+
+        window.__peaClearCacheAndReload = async function () {
+          try {
+            if ('serviceWorker' in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }
+            if ('caches' in window) {
+              var keys = await caches.keys();
+              await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }
+          } catch (e) {}
+          window.location.replace(window.location.pathname + '?v=' + Date.now());
+        };
+
+        window.addEventListener('error', function (e) {
+          if (!window.__APP_MOUNTED__) {
+            var msg = e && (e.message || (e.target && e.target.src));
+            if (msg && !sessionStorage.getItem('__pea_auto_recovered')) {
+              sessionStorage.setItem('__pea_auto_recovered', '1');
+              window.__peaClearCacheAndReload();
+              return;
+            }
+            showBootFallback(msg || 'Load error');
+          }
+        }, true);
+
+        setTimeout(function () {
+          if (!window.__APP_MOUNTED__ && rootEl && rootEl.childElementCount === 0) {
+            if (!sessionStorage.getItem('__pea_auto_recovered')) {
+              sessionStorage.setItem('__pea_auto_recovered', '1');
+              window.__peaClearCacheAndReload();
+              return;
+            }
+            showBootFallback('App startup timeout');
+          }
+        }, 4500);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
